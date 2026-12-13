@@ -53,6 +53,13 @@ pub fn refusal() -> Option<String> {
     })
 }
 
+fn no_graphics(version: &str) -> String {
+    match version.strip_prefix("iTerm2 ") {
+        Some(v) => format!("mdd: iTerm2 {v} can't show the page. mddog needs iTerm2 3.6.1 or later."),
+        None => format!("mdd: this terminal can't show images so it can't show the page. mddog needs the Kitty graphics protocol: use {SUPPORTED}."),
+    }
+}
+
 fn no_crop(terminal: &str) -> String {
     format!("mdd: {terminal} doesn't support image cropping, which mddog requires for scrolling. Use {SUPPORTED}.")
 }
@@ -473,7 +480,7 @@ fn start(file: PathBuf, stdin: bool, list: Option<PathBuf>) -> i32 {
     }
     let scheme_due = (!probe.background).then(|| Instant::now() + SCHEME_REASK);
     let refusal = if probe.no_graphics() {
-        Some(format!("mdd: this terminal can't show images so it can't show the page. mddog needs the Kitty graphics protocol: use {SUPPORTED}."))
+        Some(no_graphics(&probe.version))
     } else if probe.otty() {
         Some(no_crop("Otty"))
     } else {
@@ -2651,6 +2658,13 @@ fn page_land_y(heading: Option<f64>, id: &str, blocks: &[crate::render::engine::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_no_graphics_refusal_names_the_iterm2_version_that_works() {
+        assert_eq!(no_graphics("iTerm2 3.5.14"), "mdd: iTerm2 3.5.14 can't show the page. mddog needs iTerm2 3.6.1 or later.");
+        assert_eq!(no_graphics("XTerm(390)"), format!("mdd: this terminal can't show images so it can't show the page. mddog needs the Kitty graphics protocol: use {SUPPORTED}."));
+        assert_eq!(no_graphics(""), no_graphics("XTerm(390)"));
+    }
 
     #[test]
     fn a_code_file_becomes_one_fenced_block_that_no_line_can_close() {
