@@ -27,7 +27,7 @@ fn private_ip(ip: IpAddr) -> bool {
                 || v.is_unspecified()
                 || v.is_broadcast()
                 || v.is_multicast()
-                || matches!(v.octets(), [0, ..] | [100, 64..=127, ..] | [198, 18 | 19, ..] | [240..=255, ..])
+                || matches!(v.octets(), [0, ..] | [100, 64..=127, ..] | [240..=255, ..])
         }
         IpAddr::V6(v) => {
             let s = v.segments();
@@ -451,7 +451,7 @@ mod tests {
         {
             assert!(private_ip(ip.parse().unwrap()), "{ip}");
         }
-        for ip in ["8.8.8.8", "140.82.112.3", "2606:4700::1111", "64:ff9b::808:808", "2002:808:808::1"] {
+        for ip in ["8.8.8.8", "140.82.112.3", "198.18.0.4", "2606:4700::1111", "64:ff9b::808:808", "2002:808:808::1"] {
             assert!(!private_ip(ip.parse().unwrap()), "{ip}");
         }
         assert!(private_name("router") && private_name("nas.home.arpa") && private_name("wiki.internal"));
