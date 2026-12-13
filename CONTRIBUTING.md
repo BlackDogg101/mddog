@@ -86,10 +86,11 @@ mddog follows [semver](https://semver.org). A change that breaks a config key or
 
 ## Releasing
 
-`mdd` ships through the [`qu8n/tap`](https://github.com/qu8n/homebrew-tap) Homebrew tap and `install.sh`, and the plugin through the Claude Code marketplace. Claude Code caches an installed plugin by the `version` in its `plugin.json`, so each release bumps it along with Cargo's.
+`mdd` ships through [Homebrew core](https://formulae.brew.sh/formula/mddog), `install.sh`, and the Nix flake, and the plugin through the Claude Code marketplace. Claude Code caches an installed plugin by the `version` in its `plugin.json`, so each release bumps it along with Cargo's.
 
 Releases use [cargo-release](https://github.com/crate-ci/cargo-release) and [git-cliff](https://git-cliff.org) (`brew install cargo-release git-cliff`). `release.toml` sets up cargo-release.
 
 1. On a clean `main`, run `./release.sh`. git-cliff picks the version from the commits since the last tag, and cargo-release shows what it will do without changing anything.
 2. Run `./release.sh --execute`. It runs `plugins/claude-code/check.sh`, sets the version in `Cargo.toml`, `Cargo.lock` and `plugins/claude-code/.claude-plugin/plugin.json`, commits as `chore: release X.Y.Z`, tags `vX.Y.Z`, and pushes both.
-3. The tag starts `.github/workflows/release.yml`. It checks that the tag matches both versions, runs `./check.sh`, builds the flake with `nix build` so a broken Nix install stops the release, then builds macOS (arm64 and x86_64) and Linux (x86_64 and aarch64, static musl) and publishes the release, with every commit since the last tag as its notes. Last, it writes the whole of `Formula/mddog.rb` in `qu8n/homebrew-tap`, with `on_macos` and `on_linux` blocks pointing at the new tarballs, and pushes, using the `HOMEBREW_TAP_TOKEN` repo secret (a fine-grained token with write access to that repo's contents). Each release replaces the file, so change the formula in `release.yml`, not in the tap.
+3. The tag starts `.github/workflows/release.yml`. It checks that the tag matches both versions, runs `./check.sh`, builds the flake with `nix build` so a broken Nix install stops the release, then builds macOS (arm64 and x86_64) and Linux (x86_64 and aarch64, static musl) and publishes the release, with every commit since the last tag as its notes.
+4. Homebrew's BrewTestBot bumps the `mddog` formula in homebrew-core on its own after the release. Nothing in this repo pushes to Homebrew.
