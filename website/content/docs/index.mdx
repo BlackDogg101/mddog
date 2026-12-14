@@ -1,6 +1,6 @@
 ---
-title: Quick start
-description: Install mddog and view your first file.
+title: Installation
+description: Install, update, or uninstall mddog.
 ---
 
 ## Requirements
@@ -16,12 +16,12 @@ See [Compatibility](/docs/compatibility) for what works, what doesn't, and worka
 curl -fsSL https://mddog.dev/install.sh | sh
 ```
 
-*The script downloads the latest mddog release and puts the `mdd` binary in `~/.local/bin`. To install it in another directory, set `MDDOG_INSTALL_DIR` to that directory.*
+<small>*The script downloads the latest mddog release and puts the `mdd` binary in `~/.local/bin`. To install it in another directory, set `MDDOG_INSTALL_DIR` to that directory.*</small>
 
-To update, rerun the same command. If you use the [Claude Code plugin](/docs/claude-code), update the plugin too.
+To update, rerun the same command.
 
-<details>
-  <summary>Homebrew</summary>
+<details open>
+  <summary>Install with Homebrew</summary>
 
   To install:
 
@@ -38,7 +38,7 @@ To update, rerun the same command. If you use the [Claude Code plugin](/docs/cla
 </details>
 
 <details>
-  <summary>Nix</summary>
+  <summary>Install with Nix</summary>
 
   To install:
 
@@ -105,13 +105,6 @@ Next, remove the image cache:
 Finally, remove your config directory if you made one: `rm -r ~/.config/mddog`
 
 </details>
-
-## Basic usage
-
-```sh
-mdd                 # pick from the Markdown files in the current repo or directory
-mdd README.md       # view a specific file
-```
 
 ## Next steps
 

@@ -320,7 +320,7 @@ function Closing({ stars }: { stars: number | null }) {
 }
 
 const footLinks = [
-  { text: 'Quick start', to: '/docs' },
+  { text: 'Installation', to: '/docs' },
   { text: 'GitHub', to: repoUrl },
   { text: 'Releases', to: `${repoUrl}/releases` },
 ];

@@ -2,8 +2,8 @@
   "pages": [
     "---Getting started---",
     "index",
-    "why-mddog",
     "usage",
+    "why-mddog",
     "---Features---",
     "markdown",
     "table-of-contents",
