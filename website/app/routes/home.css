@@ -160,6 +160,7 @@
 .lp-hero-logo {
   width: 136px;
   height: auto;
+  aspect-ratio: 496 / 320;
   margin: 0 auto 12px;
 }
 
@@ -334,15 +335,7 @@
   display: block;
   width: 100%;
   height: auto;
-}
-
-.lp-shot-dark,
-.dark .lp-shot-light {
-  display: none;
-}
-
-.dark .lp-shot-dark {
-  display: block;
+  aspect-ratio: 1362 / 1040;
 }
 
 .lp-pl-comment {
@@ -933,6 +926,7 @@
   position: absolute;
   width: clamp(150px, 17vw, 200px);
   height: auto;
+  aspect-ratio: 496 / 320;
   translate: 0 8%;
 }
 

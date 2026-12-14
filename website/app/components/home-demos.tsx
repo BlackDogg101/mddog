@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Alert,
   CodeBlock,
@@ -19,6 +19,7 @@ import {
 } from '@/components/mddog-frame';
 import { ImageZoom } from 'fumadocs-ui/components/image-zoom';
 import { cn } from '@/lib/cn';
+import { srcSet, tourDark, tourLight } from '@/lib/images';
 import { FlowSvg } from '@/components/flow-svg';
 
 function Check({ done }: { done?: boolean }) {
@@ -36,15 +37,29 @@ function Check({ done }: { done?: boolean }) {
 const tourAlt =
   'demo.md three ways: raw with cat, rendered by glow, and rendered by mddog with real fonts, a diagram, a photo of a dog, and math';
 
+const tourSizes = '(width < 768px) calc(100vw - 24px), min(1080px, calc(100vw - 32px))';
+
+const tourThemeScript = `(${((picture: HTMLElement) => {
+  const [system, fallback] = picture.querySelectorAll('source');
+  const dark = document.documentElement.classList.contains('dark');
+  if (dark === matchMedia(system.media).matches) return;
+  if (dark) fallback.srcset = system.srcset;
+  system.media = 'not all';
+}).toString()})(document.currentScript.parentElement)`;
+
 export function TourWindow() {
+  const dark = useSiteDark();
+  const shot = dark ? tourDark : tourLight;
   return (
     <div className="lp-tour">
-      <span className="lp-shot-light">
-        <ImageZoom className="lp-shot-img" src="/tour/demo-light.webp" alt={tourAlt} width={1362} height={1040} />
-      </span>
-      <span className="lp-shot-dark">
-        <ImageZoom className="lp-shot-img" src="/tour/demo-dark.webp" alt={tourAlt} width={1362} height={1040} />
-      </span>
+      <ImageZoom src={shot.src} alt={tourAlt}>
+        <picture>
+          <source media={dark === false ? 'not all' : '(prefers-color-scheme: dark)'} srcSet={srcSet(tourDark)} sizes={tourSizes} suppressHydrationWarning />
+          <source srcSet={srcSet(shot)} sizes={tourSizes} suppressHydrationWarning />
+          <img className="lp-shot-img" src={shot.src} alt={tourAlt} width={1362} height={1040} fetchPriority="high" />
+          <script dangerouslySetInnerHTML={{ __html: tourThemeScript }} />
+        </picture>
+      </ImageZoom>
     </div>
   );
 }
@@ -465,17 +480,18 @@ const kennel = { name: 'kennel', swatch: ['#1b1610', '#f2a649'] } as const;
 
 type ThemeName = (typeof builtIn)[number]['name'] | typeof kennel.name;
 
+function watchSiteTheme(onChange: () => void) {
+  const watch = new MutationObserver(onChange);
+  watch.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  return () => watch.disconnect();
+}
+
 function useSiteDark() {
-  const [dark, setDark] = useState<boolean | null>(null);
-  useEffect(() => {
-    const root = document.documentElement;
-    const read = () => setDark(root.classList.contains('dark'));
-    read();
-    const watch = new MutationObserver(read);
-    watch.observe(root, { attributes: true, attributeFilter: ['class'] });
-    return () => watch.disconnect();
-  }, []);
-  return dark;
+  return useSyncExternalStore(
+    watchSiteTheme,
+    () => document.documentElement.classList.contains('dark'),
+    () => null,
+  );
 }
 
 function ThemeOption({ name, swatch, checked, onPick, tag }: { name: ThemeName; swatch: readonly [string, string]; checked: boolean; onPick: (name: ThemeName) => void; tag?: string }) {

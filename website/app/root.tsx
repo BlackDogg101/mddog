@@ -13,6 +13,10 @@ import type { Route } from './+types/root';
 import './app.css';
 import NotFound from './routes/not-found';
 
+export const links: Route.LinksFunction = () => [
+  { rel: 'preconnect', href: 'https://mddog-fonts.quanwnn2265.workers.dev', crossOrigin: 'anonymous' },
+];
+
 export function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>

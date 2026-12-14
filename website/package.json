@@ -3,10 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "react-router build && cp build/client/__spa-fallback.html build/client/404.html",
+    "build": "node scripts/check-assets.mjs && react-router build && cp build/client/__spa-fallback.html build/client/404.html",
     "dev": "react-router dev",
     "types:check": "react-router typegen && tsc --noEmit",
-    "deploy": "pnpm build && wrangler pages deploy build/client --project-name mddog"
+    "deploy": "pnpm build && wrangler pages deploy build/client --project-name mddog",
+    "assets": "node scripts/assets.mjs"
   },
   "dependencies": {
     "@cloudflare/kumo": "2.17.0",
@@ -31,6 +32,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "react-router-devtools": "^6.2.3",
+    "sharp": "0.35.5",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",

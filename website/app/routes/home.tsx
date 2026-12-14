@@ -5,6 +5,7 @@ import { GitHubMark, ObsidianMark } from '@/components/brand-icons';
 import { ClickDemo, FilePickerDemo, HeroField, LinkLabelsDemo, PACE, SearchDemo, ThemesDemo, TourWindow } from '@/components/home-demos';
 import { ReloadPreview } from '@/components/reload-preview';
 import { cn } from '@/lib/cn';
+import { appIcon, logo, srcSet } from '@/lib/images';
 import { homeOptions } from '@/lib/layout.shared';
 import { appName, gitConfig, siteUrl } from '@/lib/shared';
 import type { Route } from './+types/home';
@@ -116,7 +117,7 @@ function Hero({ stars }: { stars: number | null }) {
   return (
     <section className="lp-hero lp-wrap" aria-labelledby="lp-title">
       <HeroField />
-      <img className="lp-hero-logo" src="/logo.webp" width={496} height={320} alt="The mddog dog, wearing glasses and reading a book" fetchPriority="high" />
+      <img className="lp-hero-logo" src={logo.src} srcSet={srcSet(logo)} sizes="136px" width={496} height={320} alt="The mddog dog, wearing glasses and reading a book" fetchPriority="high" />
       <h1 id="lp-title" className="lp-display">
         Read <span className="lp-hue-md">Markdown</span> <br className="lp-br-m" />
         in your <br className="lp-br-d" />
@@ -290,7 +291,16 @@ function Closing({ stars }: { stars: number | null }) {
           onAnimationEnd={(e) => e.currentTarget.classList.remove('lp-app-flash')}
         >
           <img src={t.logo.replace(/\.\w+$/, '-gray.svg')} width={88} height={88} alt="" loading="lazy" />
-          <img className="lp-app-color" src={t.logo} width={88} height={88} alt="" loading="lazy" />
+          <img
+            className="lp-app-color"
+            src={t.logo}
+            srcSet={t.logo.endsWith('.webp') ? srcSet(appIcon(t.logo)) : undefined}
+            sizes="(width < 768px) 52px, 88px"
+            width={88}
+            height={88}
+            alt=""
+            loading="lazy"
+          />
         </span>
       ))}
     </div>
@@ -305,7 +315,15 @@ function Closing({ stars }: { stars: number | null }) {
               md<span>dog</span>
             </span>
           </div>
-          <img src="/logo.webp" width={496} height={320} alt="The mddog dog, wearing glasses and reading a book" loading="lazy" />
+          <img
+            src={logo.src}
+            srcSet={srcSet(logo)}
+            sizes="clamp(150px, 17vw, 200px)"
+            width={496}
+            height={320}
+            alt="The mddog dog, wearing glasses and reading a book"
+            loading="lazy"
+          />
         </div>
         <div className="lp-actions">
           <Link className="lp-pill lp-pill-cta" to="/docs">
