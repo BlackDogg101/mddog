@@ -59,6 +59,27 @@ fn system_scale() -> Option<f64> {
     scale_of_cell(window).or_else(|| scale_of_cell(PROBED_CELL_H.load(std::sync::atomic::Ordering::Relaxed)))
 }
 
+pub fn can_follow_client() -> bool {
+    cfg!(target_os = "macos") && pinned().is_none()
+}
+
+#[cfg(target_os = "macos")]
+pub fn scale_for_cell(cell_h: u16) -> f64 {
+    let host = display_scale();
+    if pinned().is_some() { host } else { reconcile(host, cell_h) }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn scale_for_cell(_cell_h: u16) -> f64 {
+    display_scale()
+}
+
+#[cfg(target_os = "macos")]
+fn reconcile(host: f64, cell_h: u16) -> f64 {
+    let cell = (f64::from(cell_h) / 19.0).clamp(0.5, 2.0);
+    if cell_h > 0 && (cell / host).max(host / cell) >= 1.75 { cell.round() } else { host }
+}
+
 #[cfg(not(target_os = "macos"))]
 fn scale_of_cell(cell_h: u16) -> Option<f64> {
     (cell_h > 0).then(|| (f64::from(cell_h) / 19.0 * 4.0).round().clamp(4.0, 12.0) / 4.0)
@@ -109,6 +130,25 @@ fn front_window_center() -> Option<core_graphics::geometry::CGPoint> {
         let b = dict(&*w.find(CFString::new("kCGWindowBounds"))?)?;
         Some(core_graphics::geometry::CGPoint::new(num(&b, "X")? + num(&b, "Width")? / 2.0, num(&b, "Y")? + num(&b, "Height")? / 2.0))
     })
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod mac_tests {
+    use super::*;
+
+    #[test]
+    fn a_cell_from_a_screen_of_another_scale_overrides_the_host_s() {
+        assert_eq!(reconcile(2.0, 17), 1.0, "a 1x client of a Retina Mac");
+        assert_eq!(reconcile(1.0, 34), 2.0, "a Retina client of a 1x Mac");
+        assert_eq!(reconcile(1.0, 80), 2.0, "a Retina client with a big font");
+        for h in [22, 25, 34, 38, 80] {
+            assert_eq!(reconcile(2.0, h), 2.0, "cell {h}");
+        }
+        for h in [12, 17, 22, 33] {
+            assert_eq!(reconcile(1.0, h), 1.0, "cell {h}");
+        }
+        assert_eq!((reconcile(2.0, 0), reconcile(1.0, 0)), (2.0, 1.0), "an unknown cell keeps the host's scale");
+    }
 }
 
 #[cfg(all(test, not(target_os = "macos")))]

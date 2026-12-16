@@ -181,6 +181,16 @@ fn hc_stand_in(size: Size, cell: Option<(u16, u16)>) -> bool {
     (size.cols, size.rows, size.xpix, size.ypix) == (120, 40, 0, 0) && cell == Some(HC_STAND_IN_CELL)
 }
 
+fn scale_cell_h(size: Size, probe: &term::Probe, rex: bool) -> u16 {
+    match probe.cell {
+        Some((_, h)) if !(rex && size.unknown(true)) && !hc_stand_in(size, probe.cell) => {
+            let window = size.ypix.checked_div(size.rows).unwrap_or(0);
+            if window > 0 || probe.iterm2() { window } else { h }
+        }
+        _ => 0,
+    }
+}
+
 fn live_cell_px(live: Option<(u16, u16)>, size: Size) -> Option<(u32, u32)> {
     live.filter(|&(w, h)| size.xpix == 0 && w > 0 && h > 0).map(|(w, h)| (u32::from(w), u32::from(h)))
 }
@@ -205,10 +215,12 @@ fn settling(born: Instant, sent: Option<Instant>, now: Instant) -> bool {
 /// The size the font zoom counts from. A start with no pixels, Rex's stand-in for an unshown block (80x24 cells of
 /// 8x16 px), or an `early` one gives way to the new size, or else the real cell reads as a zoom. Rex keeps the 8x16 px
 /// cell at any size a `resize` call forces on an unshown block. Past 1x, `hidpi`, a real cell is far bigger than that,
-/// so there any 8x16 px size counts as Rex's stand-in. At 1x it can be a real font, so only the 80x24 one does.
-fn zoom_start_at(start: Size, size: Size, rex: bool, hidpi: bool, early: bool) -> Size {
-    let stand_in = |s: Size| s.unknown(rex) || (hidpi && s.stand_in(rex));
-    if (early || stand_in(start)) && !stand_in(size) { size } else { start }
+/// so there any 8x16 px size counts as Rex's stand-in. At 1x it can be a real font, so only the 80x24 one does. With
+/// `client`, it can be a 1x client's font too, so it counts until a cell that only another screen gives.
+fn zoom_start_at(start: Size, size: Size, rex: bool, hidpi: bool, early: bool, client: bool) -> Size {
+    let stand_in = |s: Size| s.unknown(rex) || (hidpi && !client && s.stand_in(rex));
+    let other_screen = client && start.stand_in(rex) && size.ypix.checked_div(size.rows).unwrap_or(0) >= if hidpi { 28 } else { 34 };
+    if (early || stand_in(start) || other_screen) && !stand_in(size) { size } else { start }
 }
 
 fn read_page(file: &Path, code: bool) -> Result<Vec<u8>, String> {
@@ -756,7 +768,8 @@ impl Viewer {
                 self.glide.take().is_some()
             }
             Event::Cell(c) => {
-                if self.live_cell.or(self.probe.cell) != Some(c) && !hc_stand_in(self.tty.size(), Some(c)) {
+                let first_real = self.live_cell.is_none() && hc_stand_in(self.start, self.probe.cell);
+                if (first_real || self.live_cell.or(self.probe.cell) != Some(c)) && !hc_stand_in(self.tty.size(), Some(c)) {
                     self.live_cell = Some(c);
                     self.cell_moved = true;
                     self.resize.poke(Instant::now());
@@ -1783,7 +1796,7 @@ impl Viewer {
     /// The first page lays out at a guessed scale while a thread reads the real one. A wrong
     /// guess lays the page out again here, before anything of it is drawn.
     fn settle_scale(&mut self) {
-        let real = screen::display_scale();
+        let real = self.real_scale();
         if real == self.display {
             return;
         }
@@ -1796,26 +1809,38 @@ impl Viewer {
         }
     }
 
+    fn real_scale(&self) -> f64 {
+        let remote = link::over_ssh() || self.probe.rex() || self.probe.herdr() || self.probe.tmux || std::env::var_os("HC_TERMINAL_ID").is_some();
+        screen::scale_for_cell(if remote { scale_cell_h(self.start, &self.probe, self.probe.rex()) } else { 0 })
+    }
+
     /// Takes the terminal's size in cells and, when it tells, in pixels: a font size change keeps
     /// the cells but not their pixels, which the pixel mouse divides by. The page scale follows the
     /// cell height, so the page zooms with the terminal's font.
     fn take_size(&mut self) {
         self.size = self.tty.size();
         let early = settling(self.born, self.resize_sent.take(), Instant::now());
-        let start = zoom_start_at(self.start, self.size, self.probe.rex(), self.display > 1.0, early);
-        if !cfg!(target_os = "macos") && start != self.start {
+        let client = screen::can_follow_client();
+        let hidpi = if client { self.size != self.start && screen::display_scale() > 1.0 } else { self.display > 1.0 };
+        let start = zoom_start_at(self.start, self.size, self.probe.rex(), hidpi, early, client);
+        if start != self.start {
             screen::follow_cell(start.ypix.checked_div(start.rows).unwrap_or(0));
-            self.display = screen::display_scale();
+            self.start = start;
+            self.display = self.real_scale();
         }
-        self.start = start;
-        if let Some(c) = self.live_cell.filter(|&c| hc_stand_in(self.start, self.probe.cell) && c != HC_STAND_IN_CELL) {
+        if let Some(c) = self.live_cell.filter(|_| hc_stand_in(self.start, self.probe.cell)) {
             self.probe.cell = Some(c);
             self.live_cell = None;
             self.start = self.size;
-            if !cfg!(target_os = "macos") {
-                screen::follow_cell(c.1);
-                self.display = screen::display_scale();
-            }
+            screen::follow_cell(c.1);
+            self.display = self.real_scale();
+        }
+        if screen::can_follow_client()
+            && self.probe.cell.is_none()
+            && let Some(c) = self.live_cell.take()
+        {
+            self.probe.cell = Some(c);
+            self.display = self.real_scale();
         }
         (self.cell_w, self.cell_h) = live_cell_px(self.live_cell, self.size).unwrap_or_else(|| self.probe.cell_px(self.size, self.display));
         let base = self.probe.cell_px(self.start, self.display).1;
@@ -2736,6 +2761,23 @@ mod tests {
     }
 
     #[test]
+    fn only_a_cell_in_device_pixels_tells_the_scale() {
+        let sz = |cols, rows, xpix, ypix| Size { cols, rows, xpix, ypix };
+        let probe = |version: &str, cell| term::Probe { version: version.into(), cell, ..term::Probe::default() };
+        let rex = probe("rex 1.0.1", Some((8, 17)));
+        assert_eq!(scale_cell_h(sz(120, 40, 960, 680), &rex, true), 17);
+        assert_eq!(scale_cell_h(sz(80, 24, 640, 384), &rex, true), 0, "Rex's stand-in");
+        assert_eq!(scale_cell_h(sz(140, 40, 1120, 640), &rex, true), 16, "an 8x16 px cell at any other size is a 1x client's");
+        let iterm = probe("iTerm2 3.7", Some((10, 20)));
+        assert_eq!(scale_cell_h(sz(80, 24, 1600, 960), &iterm, false), 40);
+        assert_eq!(scale_cell_h(sz(80, 24, 0, 0), &iterm, false), 0, "iTerm2 answers in points");
+        assert_eq!(scale_cell_h(sz(89, 53, 749, 863), &probe("", None), false), 0, "the window may be in points");
+        let herdr = probe("libghostty", Some((9, 18)));
+        assert_eq!(scale_cell_h(sz(120, 40, 0, 0), &herdr, false), 0, "herdr-core's stand-in");
+        assert_eq!(scale_cell_h(sz(100, 40, 0, 0), &herdr, false), 18);
+    }
+
+    #[test]
     fn a_later_cell_answer_counts_only_without_window_pixels() {
         let herdr = Size { cols: 106, rows: 33, xpix: 0, ypix: 0 };
         assert_eq!(live_cell_px(Some((20, 44)), herdr), Some((20, 44)));
@@ -2758,19 +2800,24 @@ mod tests {
         let sz = |cols, rows, xpix, ypix| Size { cols, rows, xpix, ypix };
         let (stand_in, real) = (sz(80, 24, 640, 384), sz(68, 53, 1156, 1802));
         // Rex's stand-in for an unshown block.
-        assert_eq!(zoom_start_at(stand_in, real, true, true, false), real);
-        assert_eq!(zoom_start_at(stand_in, stand_in, true, true, false), stand_in);
-        assert_eq!(zoom_start_at(sz(80, 24, 0, 0), real, false, true, false), real);
+        assert_eq!(zoom_start_at(stand_in, real, true, true, false, false), real);
+        assert_eq!(zoom_start_at(stand_in, stand_in, true, true, false, false), stand_in);
+        assert_eq!(zoom_start_at(sz(80, 24, 0, 0), real, false, true, false, false), real);
         // Outside Rex, 8x16 px cells can be real.
-        assert_eq!(zoom_start_at(real, sz(68, 53, 1360, 2120), true, true, false), real);
-        assert_eq!(zoom_start_at(stand_in, real, false, true, false), stand_in);
+        assert_eq!(zoom_start_at(real, sz(68, 53, 1360, 2120), true, true, false, false), real);
+        assert_eq!(zoom_start_at(stand_in, real, false, true, false, false), stand_in);
         let forced = sz(140, 40, 1120, 640);
-        assert_eq!(zoom_start_at(stand_in, forced, true, true, false), stand_in);
-        assert_eq!(zoom_start_at(forced, real, true, true, false), real);
-        assert_eq!(zoom_start_at(real, forced, true, true, false), real);
+        assert_eq!(zoom_start_at(stand_in, forced, true, true, false, false), stand_in);
+        assert_eq!(zoom_start_at(forced, real, true, true, false, false), real);
+        assert_eq!(zoom_start_at(real, forced, true, true, false, false), real);
         let zoomed = sz(140, 40, 1260, 720);
-        assert_eq!(zoom_start_at(stand_in, forced, true, false, false), forced);
-        assert_eq!(zoom_start_at(forced, zoomed, true, false, false), forced);
+        assert_eq!(zoom_start_at(stand_in, forced, true, false, false, false), forced);
+        assert_eq!(zoom_start_at(forced, zoomed, true, false, false, false), forced);
+        assert_eq!(zoom_start_at(forced, zoomed, true, true, false, false), zoomed);
+        assert_eq!(zoom_start_at(stand_in, forced, true, true, false, true), forced, "a 1x client's 8x16 px cell");
+        assert_eq!(zoom_start_at(forced, zoomed, true, true, false, true), forced, "a 1x client's font zoom");
+        assert_eq!(zoom_start_at(forced, real, true, true, false, true), real);
+        assert_eq!(zoom_start_at(forced, real, true, false, false, true), real, "a Retina client of a 1x Mac");
     }
 
     #[test]
@@ -2787,9 +2834,9 @@ mod tests {
         let sz = |cols, rows, xpix, ypix| Size { cols, rows, xpix, ypix };
         // WezTerm moving from 1x to 2x pixels right after it opens.
         let (one_x, two_x) = (sz(170, 48, 1190, 768), sz(170, 48, 2380, 1536));
-        assert_eq!(zoom_start_at(one_x, two_x, false, true, true), two_x);
+        assert_eq!(zoom_start_at(one_x, two_x, false, true, true, false), two_x);
         // Later, it's a font zoom: WezTerm keeps the grid and grows the window.
-        assert_eq!(zoom_start_at(one_x, two_x, false, true, false), one_x);
+        assert_eq!(zoom_start_at(one_x, two_x, false, true, false, false), one_x);
     }
 
     #[test]

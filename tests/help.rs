@@ -133,6 +133,7 @@ fn start_sized(exe: &std::path::Path, args: &[&str], dir: Option<&std::path::Pat
         .env_remove("SSH_CONNECTION")
         .env_remove("SSH_CLIENT")
         .env_remove("SSH_TTY")
+        .env_remove("HC_TERMINAL_ID")
         // iTerm2 sets it, and behind an unknown XTVERSION answer it names the terminal that opens links.
         .env_remove("LC_TERMINAL")
         .envs(env.iter().copied())
@@ -1775,6 +1776,94 @@ fn a_list_at_startup_takes_the_real_display_scale() {
     tty.write_all(b"\x03").unwrap();
     let _ = exits_within(&mut child, LIMIT);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(target_os = "macos")]
+fn first_scale(dir: &std::path::Path, name: &str, cell: (u16, u16), remote: Option<(&str, &str)>) -> String {
+    let trace = dir.join(format!("{name}-{}-{}.log", cell.1, remote.map_or("local", |r| r.0)));
+    let env: Vec<_> = [("MDDOG_TRACE", trace.to_str().unwrap()), ("TERM_PROGRAM", name)].into_iter().chain(remote).collect();
+    let reply = String::from_utf8(probe_reply(cell)).unwrap().replace("libghostty", &format!("{name} 1.0"));
+    let Viewer { mut child, mut tty, .. } = start_replying(env!("CARGO_BIN_EXE_mdd").as_ref(), &[GFM], None, 80, cell, reply.into_bytes(), &env, false);
+    wait_trace(&trace, "view px=");
+    tty.write_all(b"\x03").unwrap();
+    let _ = exits_within(&mut child, LIMIT);
+    let log = std::fs::read_to_string(&trace).unwrap();
+    let view = log.lines().find(|l| l.contains("view px=")).unwrap();
+    view.split(" scale=").nth(1).unwrap().split(' ').next().unwrap().to_string()
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn a_page_follows_the_scale_of_a_remote_screen() {
+    let dir = scratch("remotescale");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, remote) in [("rex", None), ("kitty", Some(("SSH_CONNECTION", "192.0.2.1 50000 192.0.2.2 22"))), ("ghostty", Some(("HC_TERMINAL_ID", "1")))] {
+        assert_eq!(first_scale(&dir, name, (8, 16), remote), "1", "{name}");
+        assert_eq!(first_scale(&dir, name, (8, 17), remote), "1", "{name}");
+        assert_eq!(first_scale(&dir, name, (16, 34), remote), "2", "{name}");
+    }
+    assert_eq!(first_scale(&dir, "kitty", (8, 17), None), first_scale(&dir, "kitty", (16, 34), None), "a local font's size doesn't tell the screen's scale");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn a_herdr_pane_shown_with_the_stand_in_s_cell_follows_the_remote_screen() {
+    let dir = scratch("herdrstandin");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (cell, scale) in [((9, 18), 1), ((17, 34), 2)] {
+        let trace = dir.join(format!("{}.log", cell.1));
+        let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("TERM_PROGRAM", "ghostty"), ("HC_TERMINAL_ID", "1")];
+        let reply = String::from_utf8(probe_reply((9, 18))).unwrap().replace("libghostty", "ghostty 1.3.2-dev");
+        let size = libc::winsize { ws_row: 40, ws_col: 120, ws_xpixel: 0, ws_ypixel: 0 };
+        let Viewer { mut child, mut tty, out } = start_sized(env!("CARGO_BIN_EXE_mdd").as_ref(), &[GFM], None, size, reply.into_bytes(), &env, false);
+        wait_trace(&trace, "view px=");
+        let before = out.lock().unwrap().len();
+        resize(&tty, libc::winsize { ws_row: 45, ws_col: 100, ..size });
+        wait_for(&out, before, b"\x1b[16t");
+        tty.write_all(format!("\x1b[6;{};{}t", cell.1, cell.0).as_bytes()).unwrap();
+        wait_trace(&trace, &format!(" scale={scale} cell={}x{} rows=44 ", cell.0, cell.1));
+        tty.write_all(b"\x03").unwrap();
+        let _ = exits_within(&mut child, LIMIT);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn a_late_cell_answer_over_a_slow_link_sets_the_remote_scale() {
+    let dir = scratch("latecell");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (cell, scale) in [((8, 17), 1), ((16, 34), 2)] {
+        let trace = dir.join(format!("{scale}.log"));
+        let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("TERM_PROGRAM", "kitty"), ("SSH_CONNECTION", "192.0.2.1 50000 192.0.2.2 22")];
+        let answer = format!("\x1b[6;{};{}t", cell.1, cell.0);
+        let reply = String::from_utf8(probe_reply(cell)).unwrap().replace("libghostty", "kitty 1.0").replace(&answer, "");
+        let Viewer { mut child, mut tty, .. } = start_replying(env!("CARGO_BIN_EXE_mdd").as_ref(), &[GFM], None, 80, cell, reply.into_bytes(), &env, false);
+        wait_trace(&trace, "view px=");
+        tty.write_all(answer.as_bytes()).unwrap();
+        wait_trace(&trace, &format!("probe cell Some({cell:?}), scale {scale}"));
+        tty.write_all(b"\x03").unwrap();
+        let _ = exits_within(&mut child, LIMIT);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_pinned_scale_keeps_no_zoom_from_a_forced_rex_size() {
+    let dir = scratch("rex-forced-pin");
+    let trace = dir.join("trace.log");
+    let env = [("MDDOG_TRACE", trace.to_str().unwrap()), ("MDDOG_SCALE", "2"), ("XDG_CONFIG_HOME", dir.to_str().unwrap()), ("TERM_PROGRAM", "rex")];
+    let size = libc::winsize { ws_row: 40, ws_col: 140, ws_xpixel: 140 * 8, ws_ypixel: 40 * 16 };
+    let Viewer { mut child, tty, out } = start_sized(env!("CARGO_BIN_EXE_mdd").as_ref(), &[GFM], None, size, probe_reply((8, 16)), &env, false);
+    wait_for(&out, 0, b"a=p,");
+    std::thread::sleep(Duration::from_millis(700));
+    resize(&tty, libc::winsize { ws_row: 40, ws_col: 100, ws_xpixel: 100 * 12, ws_ypixel: 40 * 24 });
+    wait_trace(&trace, "mark size 100x40 cells");
+    let shown = page_after(&trace, "mark size 100x40 cells");
+    let _ = child.kill();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(shown.0, 2.0, "the first real size was taken as a font zoom");
 }
 
 #[test]
