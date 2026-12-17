@@ -73,7 +73,8 @@ pub struct Theme {
     pub line_height: f32,
     pub code_size: f32,
     pub inline_code_size: f32,
-    pub heading_6: Rgb,
+    /// The color of each heading level, `h1` to `h6`.
+    pub heading_colors: [Rgb; 6],
     /// The arrow after a link out of the page, or none.
     pub link_external: Option<Rgb>,
     pub quote_bar: Rgb,
@@ -202,7 +203,13 @@ impl Theme {
             line_height: t.number("line-height"),
             code_size: t.number("code-size"),
             inline_code_size: t.inline_code_size(),
-            heading_6: if obs { c("heading") } else { muted },
+            heading_colors: match t.colors("heading-colors") {
+                Some(colors) => colors.try_into().expect("six heading colors"),
+                None => {
+                    let h = c("heading");
+                    [h, h, h, h, h, if obs { h } else { muted }]
+                }
+            },
             link_external: obs.then(|| mix(text, bg, 0.6)),
             quote_bar: if obs { c("accent") } else { c("rule") },
             quote_text: if obs { text } else { muted },
@@ -312,5 +319,18 @@ mod tests {
         for name in crate::theme::names().split(", ") {
             super::Theme::new(crate::theme::builtin(name).unwrap());
         }
+    }
+
+    #[test]
+    fn each_heading_level_takes_its_own_color() {
+        let gh = crate::theme::builtin("github-dark").unwrap();
+        let (h, muted) = (gh.color("heading"), gh.color("text-muted"));
+        assert_eq!(super::Theme::new(gh).heading_colors, [h, h, h, h, h, muted]);
+        let dir = std::env::temp_dir().join(format!("mddog-heading-colors-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("t.css");
+        std::fs::write(&f, ":root{--mddog-base:github-dark;--mddog-heading-colors:#111 #222 #333 #444 #555 #666}").unwrap();
+        let t = crate::theme::file(&f).unwrap();
+        assert_eq!(super::Theme::new(&t).heading_colors, [0x111111, 0x222222, 0x333333, 0x444444, 0x555555, 0x666666]);
     }
 }
