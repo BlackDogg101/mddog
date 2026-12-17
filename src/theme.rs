@@ -137,7 +137,7 @@ const TOKENS: &[(&str, Kind)] = &[
 const OPTIONAL: &[(&str, Kind)] = &[
     ("code-fg", Kind::Color),
     ("inline-code-size", Kind::Nums(1, "a positive number such as 1")),
-    // One color per heading level, `h1` to `h6`, as glow colors its headings. Unset, `h1` to `h5` take `heading`.
+    // One color per heading level, `h1` to `h6`. Unset, `h1` to `h5` take `heading`.
     ("heading-colors", Kind::Colors(6)),
 ];
 
