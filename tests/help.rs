@@ -2728,6 +2728,21 @@ fn an_unknown_config_key_is_ignored_with_a_notice() {
 }
 
 #[test]
+fn an_unknown_theme_token_is_ignored_with_a_notice() {
+    let dir = scratch("unknowntoken");
+    std::fs::write(dir.join("mddog/config.toml"), "theme = \"mine.css\"\n").unwrap();
+    std::fs::write(dir.join("mddog/mine.css"), ":root{color-scheme:dark;--mddog-tint:#fff}").unwrap();
+    std::fs::write(dir.join("a.md"), "# Hello\n").unwrap();
+    let a = dir.join("a.md");
+    let Viewer { mut child, mut tty, out } = open(a.to_str().unwrap(), 80, &[("XDG_CONFIG_HOME", dir.to_str().unwrap())]);
+    let shown = wait_for(&out, 0, b"a=p,");
+    wait_for(&out, shown, b"Unknown theme token --mddog-tint, ignored");
+    tty.write_all(b"q").unwrap();
+    assert_eq!(exits_within(&mut child, LIMIT), Some(true));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_unknown_key_notice_waits_for_the_first_file_from_the_list() {
     let dir = scratch("unknownlist");
     std::fs::create_dir_all(dir.join(".git")).unwrap();

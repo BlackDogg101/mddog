@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-/// The built-in themes, one line each. The two GitHub themes set every token; the others fill in from the one of
+/// The built-in themes, one line each. The two GitHub themes set every token in `TOKENS`; the others fill in from the one of
 /// their mode.
 #[rustfmt::skip]
 const BUILTIN: &[(&str, &str)] = &[
@@ -150,6 +150,7 @@ pub struct Theme {
     pub dark: bool,
     pub palette: Palette,
     tokens: BTreeMap<&'static str, Value>,
+    pub unknown: Vec<String>,
 }
 
 impl Theme {
@@ -316,12 +317,16 @@ fn read(name: &str, css: &str, fill: &dyn Fn(bool) -> BTreeMap<&'static str, Val
         Some(b) => b.tokens.clone(),
         None => fill(dark),
     };
+    let mut unknown = base.as_ref().map_or_else(Vec::new, |b| b.unknown.clone());
     for (p, value) in &decls {
         if matches!(p.as_str(), "color-scheme" | "--mddog-base") {
             continue;
         }
         let Some((key, kind)) = p.strip_prefix("--mddog-").and_then(|t| TOKENS.iter().chain(OPTIONAL).find(|(k, _)| *k == t)) else {
-            return Err(format!("{name}: {p}: unknown token. A theme sets color-scheme and the --mddog-* tokens that docs/themes.md lists"));
+            if !unknown.contains(p) {
+                unknown.push(p.clone());
+            }
+            continue;
         };
         tokens.insert(key, value_of(*kind, value).ok_or_else(|| format!("{name}: {p}: expected {}, but got {value:?}", expected(*kind)))?);
     }
@@ -329,7 +334,7 @@ fn read(name: &str, css: &str, fill: &dyn Fn(bool) -> BTreeMap<&'static str, Val
         return Err(format!("{name}: --mddog-{missing} is missing"));
     }
     let palette = Palette::of(&tokens);
-    Ok(Theme { name: name.to_string(), dark, palette, tokens })
+    Ok(Theme { name: name.to_string(), dark, palette, tokens, unknown })
 }
 
 fn expected(kind: Kind) -> String {
@@ -509,14 +514,30 @@ mod tests {
     }
 
     #[test]
+    fn unknown_tokens_are_ignored_and_listed() {
+        let t = parse("x.css", ":root{color-scheme:dark;--mddog-tint:var(--x);--mddog-bg:#101010;--fgColor-default:#fff;--mddog-tint:#fff}").unwrap();
+        assert_eq!(t.unknown, ["--mddog-tint", "--fgColor-default"]);
+        assert_eq!(t.palette, Palette { bg: 0x101010, ..builtin("github-dark").unwrap().palette });
+        assert!(BUILTIN.iter().all(|(name, _)| builtin(name).unwrap().unknown.is_empty()));
+    }
+
+    #[test]
+    fn unknown_tokens_in_a_base_file_are_listed_once() {
+        let dir = std::env::temp_dir().join(format!("mddog-unknown-token-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("base.css"), ":root{color-scheme:light;--mddog-tint:#fff;--mddog-glow:1}").unwrap();
+        std::fs::write(dir.join("child.css"), ":root{--mddog-base:base.css;--mddog-tint:#000;--mddog-shade:#000}").unwrap();
+        assert_eq!(file(&dir.join("child.css")).unwrap().unknown, ["--mddog-tint", "--mddog-glow", "--mddog-shade"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn bad_themes_say_why() {
         let e = |css: &str| parse("x.css", css).unwrap_err();
         assert_eq!(e(":root{--mddog-bg:#fff}"), "x.css: set color-scheme: light or dark on :root, or a base theme with --mddog-base");
         assert_eq!(e(":root{color-scheme:light dark}"), "x.css: color-scheme must be light or dark, but got \"light dark\"");
         assert_eq!(e(":root{color-scheme:dark;--mddog-fg:var(--x)}"), "x.css: --mddog-fg: expected a hex color such as #0d1117, but got \"var(--x)\"");
         assert!(e(":root{color-scheme:dark;--mddog-fg:#ffffff80}").starts_with("x.css: --mddog-fg: expected a hex color"));
-        assert_eq!(e(":root{color-scheme:dark;--mddog-tint:#fff}"), "x.css: --mddog-tint: unknown token. A theme sets color-scheme and the --mddog-* tokens that docs/themes.md lists");
-        assert!(e(":root{color-scheme:dark;--fgColor-default:#fff}").starts_with("x.css: --fgColor-default: unknown token"));
         assert_eq!(e(":root{color-scheme:dark;--mddog-layout:notion}"), "x.css: --mddog-layout: expected github or obsidian, but got \"notion\"");
         assert!(e(":root{color-scheme:dark;--mddog-code-line-height:0}").starts_with("x.css: --mddog-code-line-height: expected a positive number"));
         assert!(e(":root{color-scheme:dark;--mddog-heading-scale:2 1.5}").starts_with("x.css: --mddog-heading-scale: expected six sizes"));

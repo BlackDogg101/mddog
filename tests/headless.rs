@@ -193,10 +193,11 @@ fn the_plugin_fixture_matches_what_mdd_prints() {
 }
 
 #[test]
-fn headless_ignores_unknown_config_keys_silently() {
+fn headless_ignores_unknown_config_keys_and_theme_tokens_silently() {
     let dir = std::env::temp_dir().join(format!("mddog-headless-unknown-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("mddog")).unwrap();
-    std::fs::write(dir.join("mddog/config.toml"), "future_key = 1\n").unwrap();
+    std::fs::write(dir.join("mddog/config.toml"), "future_key = 1\ntheme = \"mine.css\"\n").unwrap();
+    std::fs::write(dir.join("mddog/mine.css"), ":root{color-scheme:dark;--mddog-tint:#fff}").unwrap();
     let file = dir.join("doc.md");
     std::fs::write(&file, "# one\n").unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_mdd"))

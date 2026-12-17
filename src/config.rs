@@ -97,8 +97,19 @@ impl Config {
             [one] => Some(format!("Unknown config value {one}, using the default")),
             many => Some(format!("Unknown config values {}, using the defaults", many.join(", "))),
         };
+        let mut tokens: Vec<&str> = vec![];
+        for t in std::iter::once(self.themes.light).chain(self.themes.dark).flat_map(|t| &t.unknown) {
+            if !tokens.contains(&t.as_str()) {
+                tokens.push(t);
+            }
+        }
+        let tokens = match &tokens[..] {
+            [] => None,
+            [one] => Some(format!("Unknown theme token {one}, ignored")),
+            many => Some(format!("Unknown theme tokens {}, ignored", many.join(", "))),
+        };
         let notes = (!self.key_notes.is_empty()).then(|| self.key_notes.join(". "));
-        let all: Vec<String> = [notes, keys, values].into_iter().flatten().collect();
+        let all: Vec<String> = [notes, keys, values, tokens].into_iter().flatten().collect();
         (!all.is_empty()).then(|| all.join(". "))
     }
 }
@@ -929,9 +940,22 @@ mod tests {
         assert!(c.themes.light.dark);
         let abs = dir.join("mine.css").display().to_string();
         assert!(parse(&format!("theme = {abs:?}\n")).unwrap().themes.light.dark);
-        std::fs::write(dir.join("bad.css"), ":root{color-scheme:dark;--mddog-tint:#101010}").unwrap();
+        std::fs::write(dir.join("bad.css"), ":root{color-scheme:dark;--mddog-bg:navy}").unwrap();
         let e = super::parse("copy_on_select = false\ntheme = \"bad.css\"\n", &dir).unwrap_err();
-        assert_eq!(e, format!("line 2: theme: {}: --mddog-tint: unknown token. A theme sets color-scheme and the --mddog-* tokens that docs/themes.md lists", dir.join("bad.css").display()));
+        assert_eq!(e, format!("line 2: theme: {}: --mddog-bg: expected a hex color such as #0d1117, but got \"navy\"", dir.join("bad.css").display()));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn unknown_theme_tokens_join_the_notice() {
+        let dir = std::env::temp_dir().join(format!("mddog-theme-unknown-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("l.css"), ":root{color-scheme:light;--mddog-tint:#fff}").unwrap();
+        std::fs::write(dir.join("d.css"), ":root{color-scheme:dark;--mddog-tint:#000;--mddog-glow:1}").unwrap();
+        let notice = |text: &str| super::parse(text, &dir).unwrap().unknown_notice();
+        assert_eq!(notice("theme = \"l.css\"\n").unwrap(), "Unknown theme token --mddog-tint, ignored");
+        assert_eq!(notice("theme = \"light:l.css,dark:d.css\"\nx = 1\n").unwrap(), "Unknown config key x, ignored. Unknown theme tokens --mddog-tint, --mddog-glow, ignored");
+        assert_eq!(notice("theme = \"github-dark\"\n"), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

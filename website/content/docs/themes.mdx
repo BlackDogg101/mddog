@@ -49,7 +49,7 @@ A theme is a CSS file of tokens. The tokens set the page's colors and type, and 
 }
 ```
 
-A theme file uses the `.css` extension and CSS's `:root { ... }` syntax, but it isn't a stylesheet. It accepts only the tokens listed under [Tokens](#tokens).
+A theme file uses the `.css` extension and CSS's `:root { ... }` syntax, but it isn't a stylesheet. It reads only the tokens listed under [Tokens](#tokens), and any other CSS rule stops mddog with an error.
 
 Save the file next to your config, for example as `~/.config/mddog/my-theme.css`, and point the config at it:
 
@@ -62,6 +62,7 @@ theme = "my-theme.css"
 - `color-scheme` is `light` or `dark`. It is required unless the theme has a [base](#build-on-another-theme). It also picks Mermaid's colors and an image's light or dark variant
 - Colors are literal `#rgb` or `#rrggbb`. `var()`, `rgb()`, names, and alpha are not accepted
 - A token you leave out comes from the base, else from the GitHub theme of the same mode
+- mddog ignores a token it doesn't know, such as one from a newer version, and names it in a notice when it starts
 - A theme file is at most 64 KiB, with at most 16 themes in its chain of bases
 - mddog reads the theme at startup. After you change it, press `r` to [reload the config](/docs/reload-and-edit#reload-the-config)
 
