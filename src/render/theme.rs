@@ -36,7 +36,6 @@ pub struct Theme {
     pub bg: Rgb,
     pub fg_muted: Rgb,
     pub text: Rgb,
-    pub heading: Rgb,
     pub link: Rgb,
     pub border: Rgb,
     /// A diagram's copy and expand buttons.
@@ -161,7 +160,6 @@ impl Theme {
             bg: c("bg"),
             fg_muted: c("fg-muted"),
             text: c("text"),
-            heading: c("heading"),
             link: c("link"),
             border: c("border"),
             button_bg: c("button-bg"),
