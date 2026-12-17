@@ -1181,7 +1181,7 @@ impl<'a> Layouter<'a> {
         let mono = st.code || st.kbd;
         if mono {
             bits |= MONO;
-            size *= self.th.code_size;
+            size *= th.inline_code_size;
         }
         if st.sub || st.sup {
             size *= 0.75;
@@ -1194,7 +1194,8 @@ impl<'a> Layouter<'a> {
         } else {
             0.0
         };
-        let mut color = if st.link > 0 { th.link } else { tc.color };
+        let own = th.code_fg.filter(|_| st.code && !self.struck);
+        let mut color = if st.link > 0 { th.link } else { own.unwrap_or(tc.color) };
         // Links are underlined, as GitHub does for readers who ask for it and mddog always does.
         let mut under = st.under || st.link > 0;
         let url = if st.link > 0 { self.page.urls.get(st.link as usize - 1).map_or("", String::as_str) } else { "" };
@@ -1607,6 +1608,70 @@ fn ends_in_head(b: &Block) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::render::page::Kind;
+
+    fn drawn(css: &str, md: &str) -> Vec<(String, u32, f32)> {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let path = std::env::temp_dir().join(format!("mddog-layout-{}-{}.css", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        std::fs::write(&path, css).unwrap();
+        let theme = crate::theme::file(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let th = super::Theme::new(&theme);
+        let mut fonts = super::Fonts::new();
+        fonts.set_families(th.font_body.clone(), th.font_code.clone());
+        fonts.set_scale(1.0);
+        let doc = crate::render::doc::parse_for(md, crate::render::doc::Callouts::Github, theme.dark);
+        let o = super::Opts { width: 800.0, scale: 1.0, max_width: f32::INFINITY, wrap_code: false, toggled: super::HashSet::new(), gutter: false, line_shift: 0 };
+        let page = super::layout(&mut fonts, &th, &o, &doc, &mut super::Images::new(".".into()));
+        page.items
+            .into_iter()
+            .filter_map(|i| match i.k {
+                Kind::Text { s, f, color, .. } => Some((s, color, f.px())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn find(drawn: &[(String, u32, f32)], word: &str) -> (u32, f32) {
+        drawn.iter().find(|(s, ..)| s.contains(word)).map(|&(_, color, px)| (color, px)).unwrap_or_else(|| panic!("no {word} in {drawn:?}"))
+    }
+
+    #[test]
+    fn inline_code_takes_its_own_color_everywhere_but_links() {
+        let md = "# top `head`\n\nbody `plain` [`linked`](#top) <kbd>key</kbd>\n\n> quote `quoted`\n\n- [x] `done`\n\n```\nblock\n```\n";
+        let base = ":root{color-scheme:light;--mddog-text:#111111;--mddog-link:#222222;";
+        let d = drawn(&format!("{base}--mddog-code-fg:#a3be8c}}"), md);
+        for word in ["head", "plain", "quoted", "done"] {
+            assert_eq!(find(&d, word).0, 0xa3be8c, "{word}");
+        }
+        assert_eq!(find(&d, "linked").0, 0x222222);
+        for word in ["body", "key", "block"] {
+            assert_eq!(find(&d, word).0, 0x111111, "{word}");
+        }
+        let d = drawn(&format!("{base}}}"), md);
+        for (code, around) in [("head", "top"), ("plain", "body"), ("quoted", "quote")] {
+            assert_eq!(find(&d, code).0, find(&d, around).0, "{code}");
+        }
+    }
+
+    #[test]
+    fn inline_code_in_a_done_task_stays_muted() {
+        let d = drawn(":root{--mddog-base:obsidian-light;--mddog-text-muted:#777777;--mddog-code-fg:#a3be8c}", "- [x] done `code`\n- [ ] open `todo`\n");
+        assert_eq!((find(&d, "done").0, find(&d, "code").0, find(&d, "todo").0), (0x777777, 0x777777, 0xa3be8c));
+    }
+
+    #[test]
+    fn inline_code_and_keys_size_apart_from_code_blocks() {
+        let md = "body `plain` <kbd>key</kbd>\n\n```\nblock\n```\n";
+        let sizes = |css: &str| {
+            let d = drawn(css, md);
+            ["plain", "key", "block"].map(|w| find(&d, w).1)
+        };
+        assert_eq!(sizes(":root{color-scheme:light;--mddog-code-size:0.875;--mddog-inline-code-size:1}"), [16.0, 16.0, 14.0]);
+        assert_eq!(sizes(":root{color-scheme:light;--mddog-code-size:0.875}"), [14.0, 14.0, 14.0]);
+    }
+
     #[test]
     fn list_markers_count_like_css() {
         assert_eq!([1, 4, 9, 14, 40, 3999].map(super::roman), ["i", "iv", "ix", "xiv", "xl", "mmmcmxcix"]);

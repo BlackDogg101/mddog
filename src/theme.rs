@@ -109,7 +109,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-/// Every token but `--mddog-base`, without the `--mddog-` prefix. GitHub's themes set them all, so any other theme can leave some out.
+/// Every token but `--mddog-base` and the `OPTIONAL` ones, without the `--mddog-` prefix. GitHub's themes set them all, so any other theme can leave some out.
 #[rustfmt::skip]
 const TOKENS: &[(&str, Kind)] = &[
     ("bg", Kind::Color), ("fg", Kind::Color), ("fg-muted", Kind::Color), ("fg-bright", Kind::Color),
@@ -132,6 +132,8 @@ const TOKENS: &[(&str, Kind)] = &[
     ("layout", Kind::Choice(&["github", "obsidian"])),
 ];
 
+const OPTIONAL: &[(&str, Kind)] = &[("code-fg", Kind::Color), ("inline-code-size", Kind::Nums(1, "a positive number such as 1"))];
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Color(Rgb),
@@ -147,7 +149,6 @@ pub struct Theme {
     pub name: String,
     pub dark: bool,
     pub palette: Palette,
-    /// Every token, with the ones the theme leaves out taken from its base, else from GitHub's theme of its mode.
     tokens: BTreeMap<&'static str, Value>,
 }
 
@@ -189,6 +190,14 @@ impl Theme {
         }
     }
 
+    pub fn code_fg(&self) -> Option<Rgb> {
+        self.tokens.contains_key("code-fg").then(|| self.color("code-fg"))
+    }
+
+    pub fn inline_code_size(&self) -> f32 {
+        self.number(if self.tokens.contains_key("inline-code-size") { "inline-code-size" } else { "code-size" })
+    }
+
     pub fn heading_scale(&self) -> [f32; 6] {
         self.nums("heading-scale").try_into().expect("six sizes")
     }
@@ -201,7 +210,6 @@ impl Theme {
     }
 }
 
-/// The built-ins that set every token.
 const COMPLETE: [&str; 2] = ["github-light", "github-dark"];
 
 fn github(dark: bool) -> &'static Theme {
@@ -312,7 +320,7 @@ fn read(name: &str, css: &str, fill: &dyn Fn(bool) -> BTreeMap<&'static str, Val
         if matches!(p.as_str(), "color-scheme" | "--mddog-base") {
             continue;
         }
-        let Some((key, kind)) = p.strip_prefix("--mddog-").and_then(|t| TOKENS.iter().find(|(k, _)| *k == t)) else {
+        let Some((key, kind)) = p.strip_prefix("--mddog-").and_then(|t| TOKENS.iter().chain(OPTIONAL).find(|(k, _)| *k == t)) else {
             return Err(format!("{name}: {p}: unknown token. A theme sets color-scheme and the --mddog-* tokens that docs/themes.md lists"));
         };
         tokens.insert(key, value_of(*kind, value).ok_or_else(|| format!("{name}: {p}: expected {}, but got {value:?}", expected(*kind)))?);
@@ -472,6 +480,32 @@ mod tests {
         // A theme without the token keeps GitHub's layout.
         assert_eq!(parse("y.css", ":root{color-scheme:dark}").unwrap().choice("layout"), "github");
         assert_eq!(parse("z.css", ":root{--mddog-base:obsidian-light}").unwrap().choice("layout"), "obsidian");
+    }
+
+    #[test]
+    fn inline_code_tokens_are_optional() {
+        for (name, _) in BUILTIN {
+            let t = builtin(name).unwrap();
+            assert_eq!((t.code_fg(), t.inline_code_size()), (None, t.number("code-size")), "{name}");
+        }
+        let t = parse("x.css", ":root{color-scheme:light;--mddog-code-fg:#a3be8c;--mddog-inline-code-size:1}").unwrap();
+        assert_eq!((t.code_fg(), t.inline_code_size(), t.number("code-size")), (Some(0xa3be8c), 1.0, 0.85));
+        let t = parse("x.css", ":root{color-scheme:light;--mddog-code-size:0.9}").unwrap();
+        assert_eq!(t.inline_code_size(), 0.9);
+        let e = |css: &str| parse("x.css", css).unwrap_err();
+        assert!(e(":root{color-scheme:dark;--mddog-code-fg:green}").starts_with("x.css: --mddog-code-fg: expected a hex color"));
+        assert!(e(":root{color-scheme:dark;--mddog-inline-code-size:0}").starts_with("x.css: --mddog-inline-code-size: expected a positive number"));
+    }
+
+    #[test]
+    fn inline_code_tokens_come_from_a_base_file() {
+        let dir = std::env::temp_dir().join(format!("mddog-inline-code-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("base.css"), ":root{color-scheme:light;--mddog-code-fg:#a3be8c;--mddog-inline-code-size:1}").unwrap();
+        std::fs::write(dir.join("child.css"), ":root{--mddog-base:base.css;--mddog-code-size:0.9}").unwrap();
+        let t = file(&dir.join("child.css")).unwrap();
+        assert_eq!((t.code_fg(), t.inline_code_size(), t.number("code-size")), (Some(0xa3be8c), 1.0, 0.9));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

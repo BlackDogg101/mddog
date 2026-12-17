@@ -41,6 +41,7 @@ pub struct Theme {
     pub border: Rgb,
     /// A diagram's copy and expand buttons.
     pub button_bg: Rgb,
+    pub code_fg: Option<Rgb>,
     pub code_bg: Rgb,
     pub pre_bg: Rgb,
     pub alt_bg: Rgb,
@@ -71,6 +72,7 @@ pub struct Theme {
     pub heading_weight: [u16; 6],
     pub line_height: f32,
     pub code_size: f32,
+    pub inline_code_size: f32,
     pub heading_6: Rgb,
     /// The arrow after a link out of the page, or none.
     pub link_external: Option<Rgb>,
@@ -162,6 +164,7 @@ impl Theme {
             link: c("link"),
             border: c("border"),
             button_bg: c("button-bg"),
+            code_fg: t.code_fg(),
             code_bg: c("code-bg"),
             pre_bg: c("pre-bg"),
             alt_bg: c("alt-bg"),
@@ -198,6 +201,7 @@ impl Theme {
             heading_weight: t.heading_weight(),
             line_height: t.number("line-height"),
             code_size: t.number("code-size"),
+            inline_code_size: t.inline_code_size(),
             heading_6: if obs { c("heading") } else { muted },
             link_external: obs.then(|| mix(text, bg, 0.6)),
             quote_bar: if obs { c("accent") } else { c("rule") },

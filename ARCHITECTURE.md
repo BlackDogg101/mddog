@@ -48,7 +48,7 @@ The command line. It parses the options, checks the file before it takes the ter
 
 `appearance::Shown` decides which theme is on screen: the config's light and dark themes, a theme the theme list (T) puts over them, and for a pair, the terminal's light or dark answer, else the system setting, else light, on both platforms. `Viewer` owns one and headless mode owns another. Each passes the resolved theme down to the engine, the skeleton, the file list, and the previews. `appearance` also reads the system's light or dark setting.
 
-`theme` reads theme files. `TOKENS` is the one list of tokens and their kinds. The built-in themes are `assets/themes/*.css`, embedded in the binary and listed in `BUILTIN`. A theme file uses CSS syntax but is not a style sheet: only `:root` rules with known tokens are allowed. A theme can name a base theme and take the tokens it leaves out from that base. `theme::Theme` holds the resolved tokens and the `Palette` for the parts drawn in terminal cells.
+`theme` reads theme files. `TOKENS` lists the tokens and their kinds, and `OPTIONAL` lists the few that no built-in theme sets. The built-in themes are `assets/themes/*.css`, embedded in the binary and listed in `BUILTIN`. A theme file uses CSS syntax but is not a style sheet: only `:root` rules with known tokens are allowed. A theme can name a base theme and take the tokens it leaves out from that base. `theme::Theme` holds the resolved tokens and the `Palette` for the parts drawn in terminal cells.
 
 **Architecture invariant:** each theme file is read once per run and kept for the rest of it, so a theme keeps one address. The viewer tells themes apart by address (`std::ptr::eq`), and the file list's previews key on it.
 
